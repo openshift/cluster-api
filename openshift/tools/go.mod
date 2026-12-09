@@ -3,7 +3,7 @@ module tools
 go 1.26.0
 
 require (
-	github.com/openshift/cluster-capi-operator/manifests-gen v0.0.0-20261118090456-a8364bebf7b0
+	github.com/openshift/cluster-capi-operator/manifests-gen v0.0.0-20261205224810-8bc84065ec50
 	sigs.k8s.io/kustomize/kustomize/v5 v5.8.0
 )
 
