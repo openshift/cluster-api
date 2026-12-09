@@ -51,7 +51,7 @@ docs/book/book/
 
 # The golang vendor directory that contains local copies of external
 # dependencies that satisfy Go imports in this project.
-# vendor
+vendor
 
 # User-supplied Tiltfile extensions, settings, and builds
 tilt.d
@@ -83,7 +83,3 @@ tmp
 
 # Claude's configuration
 .claude/
-
-# Openshift carry: Unignore anything under vendor folders. Needed by Konflux.
-!**/vendor/**
-
