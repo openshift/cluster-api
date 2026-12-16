@@ -7,6 +7,8 @@ metadata:
     exclude.release.openshift.io/internal-openshift-hosted: "true"
     include.release.openshift.io/self-managed-high-availability: "true"
     include.release.openshift.io/single-node-developer: "true"
+    # The conversion webhook runs in the ClusterAPI capability-gated namespace.
+    capability.openshift.io/name: ClusterAPI
     release.openshift.io/feature-gate: ClusterAPIOperator
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -17,6 +19,8 @@ metadata:
     exclude.release.openshift.io/internal-openshift-hosted: "true"
     include.release.openshift.io/self-managed-high-availability: "true"
     include.release.openshift.io/single-node-developer: "true"
+    # The conversion webhook runs in the ClusterAPI capability-gated namespace.
+    capability.openshift.io/name: ClusterAPI
     release.openshift.io/feature-gate: ClusterAPIOperator
 rules:
 - apiGroups:
@@ -36,6 +40,8 @@ metadata:
     exclude.release.openshift.io/internal-openshift-hosted: "true"
     include.release.openshift.io/self-managed-high-availability: "true"
     include.release.openshift.io/single-node-developer: "true"
+    # The conversion webhook runs in the ClusterAPI capability-gated namespace.
+    capability.openshift.io/name: ClusterAPI
     release.openshift.io/feature-gate: ClusterAPIOperator
 roleRef:
   apiGroup: rbac.authorization.k8s.io
@@ -55,6 +61,8 @@ metadata:
     exclude.release.openshift.io/internal-openshift-hosted: "true"
     include.release.openshift.io/self-managed-high-availability: "true"
     include.release.openshift.io/single-node-developer: "true"
+    # The conversion webhook runs in the ClusterAPI capability-gated namespace.
+    capability.openshift.io/name: ClusterAPI
     release.openshift.io/feature-gate: ClusterAPIOperator
     service.beta.openshift.io/serving-cert-secret-name: capi-ipam-conversion-webhook-cert
 spec:
@@ -75,6 +83,8 @@ metadata:
     exclude.release.openshift.io/internal-openshift-hosted: "true"
     include.release.openshift.io/self-managed-high-availability: "true"
     include.release.openshift.io/single-node-developer: "true"
+    # The conversion webhook runs in the ClusterAPI capability-gated namespace.
+    capability.openshift.io/name: ClusterAPI
     release.openshift.io/feature-gate: ClusterAPIOperator
 spec:
   replicas: 1
@@ -169,6 +179,8 @@ metadata:
     exclude.release.openshift.io/internal-openshift-hosted: "true"
     include.release.openshift.io/self-managed-high-availability: "true"
     include.release.openshift.io/single-node-developer: "true"
+    # The conversion webhook runs in the ClusterAPI capability-gated namespace.
+    capability.openshift.io/name: ClusterAPI
     release.openshift.io/feature-gate: ClusterAPIOperator
 spec:
   podSelector:
