@@ -865,6 +865,36 @@ func getCounterMetric(metricFamilyName, controllerName string) (float64, error) 
 	return 0, fmt.Errorf("failed to find %q metric", metricFamilyName)
 }
 
+func TestSetupWithManagerConfiguresSelfManagedCluster(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		namespace string
+		cluster   string
+		want      *client.ObjectKey
+	}{
+		{name: "both variables", namespace: "openshift-cluster-api", cluster: "local", want: &client.ObjectKey{Namespace: "openshift-cluster-api", Name: "local"}},
+		{name: "namespace only", namespace: "openshift-cluster-api"},
+		{name: "cluster name only", cluster: "local"},
+		{name: "neither variable"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			g := NewWithT(t)
+			t.Setenv("POD_NAMESPACE", tt.namespace)
+			t.Setenv("OPENSHIFT_SELF_MANAGED_CLUSTER_NAME", tt.cluster)
+			t.Setenv("POD_NAME", "")
+			t.Setenv("POD_UID", "")
+			cc, err := SetupWithManager(ctx, env.Manager, Options{
+				SecretClient: env.GetClient(),
+				Client:       ClientOptions{UserAgent: "clustercache-test"},
+			}, controller.Options{SkipNameValidation: ptr.To(true)})
+			g.Expect(err).ToNot(HaveOccurred())
+			internalCC := cc.(*clusterCache)
+			defer internalCC.Shutdown()
+			g.Expect(internalCC.clusterAccessorConfig.SelfManagedCluster).To(Equal(tt.want))
+		})
+	}
+}
+
 func TestSetupWithManagerAppliesClusterFilter(t *testing.T) {
 	g := NewWithT(t)
 	ctx, cancel := context.WithCancel(context.Background())
