@@ -133,6 +133,10 @@ type ClientOptions struct {
 
 	// Cache are the cache options defining how clients should interact with the underlying cache.
 	Cache ClientCacheOptions
+
+	// AllowedExecProviderCommands is the list of exec plugin commands allowed in workload cluster kubeconfigs.
+	// An empty list rejects all kubeconfigs with an ExecProvider.
+	AllowedExecProviderCommands []string
 }
 
 // ClientCacheOptions are the cache options for the clients that are created per cluster.
@@ -315,6 +319,13 @@ func SetupWithManager(ctx context.Context, mgr manager.Manager, options Options,
 	podNamespace := os.Getenv("POD_NAMESPACE")
 	podName := os.Getenv("POD_NAME")
 	podUID := os.Getenv("POD_UID")
+
+	// On OpenShift the operator supplies the name of the self-managed Cluster.
+	var selfManagedCluster *client.ObjectKey
+	if name := os.Getenv("OPENSHIFT_SELF_MANAGED_CLUSTER_NAME"); name != "" && podNamespace != "" {
+		selfManagedCluster = &client.ObjectKey{Namespace: podNamespace, Name: name}
+	}
+
 	if podNamespace != "" && podName != "" && podUID != "" {
 		log.Info("Found controller Pod metadata, the ClusterCache will try to access the cluster it is running on directly if possible")
 		controllerPodMetadata = &metav1.ObjectMeta{
@@ -322,15 +333,17 @@ func SetupWithManager(ctx context.Context, mgr manager.Manager, options Options,
 			Name:      podName,
 			UID:       types.UID(podUID),
 		}
-	} else {
+	} else if selfManagedCluster == nil {
 		log.Info("Couldn't find controller Pod metadata, the ClusterCache will always access the cluster it is running on using the regular apiserver endpoint")
 	}
+	accessorConfig := buildClusterAccessorConfig(mgr.GetScheme(), options, controllerPodMetadata)
+	accessorConfig.SelfManagedCluster = selfManagedCluster
 
 	cacheCtx, cacheCtxCancel := context.WithCancelCause(context.Background())
 
 	cc := &clusterCache{
 		client:                mgr.GetClient(),
-		clusterAccessorConfig: buildClusterAccessorConfig(mgr.GetScheme(), options, controllerPodMetadata),
+		clusterAccessorConfig: accessorConfig,
 		clusterAccessors:      make(map[client.ObjectKey]*clusterAccessor),
 		clusterFilter:         options.ClusterFilter,
 		cacheCtx:              cacheCtx,
@@ -776,6 +789,7 @@ func buildClusterAccessorConfig(scheme *runtime.Scheme, options Options, control
 			Cache: clusterAccessorClientCacheConfig{
 				DisableFor: options.Client.Cache.DisableFor,
 			},
+			AllowedExecProviderCommands: options.Client.AllowedExecProviderCommands,
 		},
 		HealthProbe: &clusterAccessorHealthProbeConfig{
 			Timeout:          5 * time.Second,

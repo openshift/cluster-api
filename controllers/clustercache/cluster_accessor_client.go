@@ -33,6 +33,7 @@ import (
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
+	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 	ctrl "sigs.k8s.io/controller-runtime"
 	ctrlcache "sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -49,14 +50,27 @@ type createConnectionResult struct {
 	Cache          *stoppableCache
 }
 
-func (ca *clusterAccessor) createConnection(ctx context.Context) (*createConnectionResult, error) {
+func (ca *clusterAccessor) createConnection(ctx context.Context, inClusterConfig func() (*rest.Config, error)) (*createConnectionResult, error) {
 	log := ctrl.LoggerFrom(ctx)
 	log.V(6).Info("Creating connection")
 
 	log.V(6).Info("Creating REST config")
-	restConfig, err := createRESTConfig(ctx, ca.config.Client, ca.config.SecretClient, ca.cluster)
-	if err != nil {
-		return nil, err
+	// The configured OpenShift Cluster uses the controller's projected service account token.
+	selfManaged := ca.config.SelfManagedCluster != nil && ca.cluster == *ca.config.SelfManagedCluster
+	var restConfig *rest.Config
+	if selfManaged {
+		config, err := inClusterConfig()
+		if err != nil {
+			return nil, pkgerrors.WithMessage(err, "error getting in-cluster REST config")
+		}
+		applyRESTConfigSettings(ca.config.Client, config)
+		restConfig = config
+	} else {
+		config, err := createRESTConfig(ctx, ca.config.Client, ca.config.SecretClient, ca.cluster)
+		if err != nil {
+			return nil, err
+		}
+		restConfig = config
 	}
 
 	log.V(6).Info("Creating HTTP client and mapper")
@@ -71,11 +85,14 @@ func (ca *clusterAccessor) createConnection(ctx context.Context) (*createConnect
 		return nil, err
 	}
 
-	log.V(6).Info("Detect if controller is running on the cluster")
-	// This function uses an uncached client to ensure pods aren't cached by the long-lived client.
-	runningOnCluster, err := runningOnWorkloadCluster(ctx, ca.config.ControllerPodMetadata, uncachedClient)
-	if err != nil {
-		return nil, err
+	var runningOnCluster bool
+	if !selfManaged {
+		log.V(6).Info("Detect if controller is running on the cluster")
+		// This function uses an uncached client to ensure pods aren't cached by the long-lived client.
+		runningOnCluster, err = runningOnWorkloadCluster(ctx, ca.config.ControllerPodMetadata, uncachedClient)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// If the controller runs on the workload cluster, access the apiserver directly by using the
@@ -133,21 +150,50 @@ func createRESTConfig(ctx context.Context, clientConfig *clusterAccessorClientCo
 		return nil, pkgerrors.WithMessage(err, "error creating REST config: error parsing kubeconfig")
 	}
 
-	// Note: Using ExecProvider is not supported in ClusterCache as we don't want our controllers to exec.
+	// Note: Using ExecProvider is not supported in ClusterCache as we don't want our controllers to exec,
+	// except for the exec plugin commands explicitly allowed by the controller.
 	if restConfig.ExecProvider != nil {
-		return nil, pkgerrors.New("ExecProvider is not supported in ClusterCache")
+		if len(clientConfig.AllowedExecProviderCommands) == 0 {
+			return nil, pkgerrors.New("ExecProvider is not supported in ClusterCache")
+		}
+
+		allowlist := make([]clientcmdapi.AllowlistEntry, 0, len(clientConfig.AllowedExecProviderCommands))
+		for _, command := range clientConfig.AllowedExecProviderCommands {
+			allowlist = append(allowlist, clientcmdapi.AllowlistEntry{Command: command})
+		}
+		restConfig.ExecProvider.PluginPolicy = clientcmdapi.PluginPolicy{
+			PolicyType: clientcmdapi.PluginPolicyAllowlist,
+			Allowlist:  allowlist,
+		}
 	}
 	// Note: Using AuthProvider is not supported as we are not registering plugins like e.g. oidc in Cluster API.
 	if restConfig.AuthProvider != nil {
 		return nil, pkgerrors.New("AuthProvider is not supported in ClusterCache")
 	}
+	// Note: File-based credentials are not supported, as file paths would be resolved against the
+	// controller's own filesystem. The kubeconfig Secret must contain all credential data inline.
+	if restConfig.BearerTokenFile != "" {
+		return nil, pkgerrors.New("BearerTokenFile is not supported in ClusterCache")
+	}
+	if restConfig.CertFile != "" {
+		return nil, pkgerrors.New("TLSClientConfig.CertFile is not supported in ClusterCache")
+	}
+	if restConfig.KeyFile != "" {
+		return nil, pkgerrors.New("TLSClientConfig.KeyFile is not supported in ClusterCache")
+	}
+	if restConfig.CAFile != "" {
+		return nil, pkgerrors.New("TLSClientConfig.CAFile is not supported in ClusterCache")
+	}
 
+	applyRESTConfigSettings(clientConfig, restConfig)
+	return restConfig, nil
+}
+
+func applyRESTConfigSettings(clientConfig *clusterAccessorClientConfig, restConfig *rest.Config) {
 	restConfig.UserAgent = clientConfig.UserAgent
 	restConfig.Timeout = clientConfig.Timeout
 	restConfig.QPS = clientConfig.QPS
 	restConfig.Burst = clientConfig.Burst
-
-	return restConfig, nil
 }
 
 // runningOnWorkloadCluster detects if the current controller runs on the workload cluster.
