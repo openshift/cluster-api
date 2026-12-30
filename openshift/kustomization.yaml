@@ -63,3 +63,14 @@ patches:
     - op: add
       path: /spec/template/spec/containers/0/args/-
       value: "--tls-curve-preferences=${TLS_CURVE_PREFERENCES}"
+
+# Identify the Cluster that uses in-cluster credentials.
+- target:
+    kind: Deployment
+    name: capi-controller-manager
+  patch: |-
+    - op: add
+      path: /spec/template/spec/containers/0/env/-
+      value:
+        name: OPENSHIFT_SELF_MANAGED_CLUSTER_NAME
+        value: "${INFRASTRUCTURE_NAME}"

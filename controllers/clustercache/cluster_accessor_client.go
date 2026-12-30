@@ -49,14 +49,27 @@ type createConnectionResult struct {
 	Cache          *stoppableCache
 }
 
-func (ca *clusterAccessor) createConnection(ctx context.Context) (*createConnectionResult, error) {
+func (ca *clusterAccessor) createConnection(ctx context.Context, inClusterConfig func() (*rest.Config, error)) (*createConnectionResult, error) {
 	log := ctrl.LoggerFrom(ctx)
 	log.V(6).Info("Creating connection")
 
 	log.V(6).Info("Creating REST config")
-	restConfig, err := createRESTConfig(ctx, ca.config.Client, ca.config.SecretClient, ca.cluster)
-	if err != nil {
-		return nil, err
+	// The configured OpenShift Cluster uses the controller's projected service account token.
+	selfManaged := ca.config.SelfManagedCluster != nil && ca.cluster == *ca.config.SelfManagedCluster
+	var restConfig *rest.Config
+	if selfManaged {
+		config, err := inClusterConfig()
+		if err != nil {
+			return nil, pkgerrors.WithMessage(err, "error getting in-cluster REST config")
+		}
+		applyRESTConfigSettings(ca.config.Client, config)
+		restConfig = config
+	} else {
+		config, err := createRESTConfig(ctx, ca.config.Client, ca.config.SecretClient, ca.cluster)
+		if err != nil {
+			return nil, err
+		}
+		restConfig = config
 	}
 
 	log.V(6).Info("Creating HTTP client and mapper")
@@ -71,11 +84,14 @@ func (ca *clusterAccessor) createConnection(ctx context.Context) (*createConnect
 		return nil, err
 	}
 
-	log.V(6).Info("Detect if controller is running on the cluster")
-	// This function uses an uncached client to ensure pods aren't cached by the long-lived client.
-	runningOnCluster, err := runningOnWorkloadCluster(ctx, ca.config.ControllerPodMetadata, uncachedClient)
-	if err != nil {
-		return nil, err
+	var runningOnCluster bool
+	if !selfManaged {
+		log.V(6).Info("Detect if controller is running on the cluster")
+		// This function uses an uncached client to ensure pods aren't cached by the long-lived client.
+		runningOnCluster, err = runningOnWorkloadCluster(ctx, ca.config.ControllerPodMetadata, uncachedClient)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	// If the controller runs on the workload cluster, access the apiserver directly by using the
@@ -142,12 +158,15 @@ func createRESTConfig(ctx context.Context, clientConfig *clusterAccessorClientCo
 		return nil, pkgerrors.New("AuthProvider is not supported in ClusterCache")
 	}
 
+	applyRESTConfigSettings(clientConfig, restConfig)
+	return restConfig, nil
+}
+
+func applyRESTConfigSettings(clientConfig *clusterAccessorClientConfig, restConfig *rest.Config) {
 	restConfig.UserAgent = clientConfig.UserAgent
 	restConfig.Timeout = clientConfig.Timeout
 	restConfig.QPS = clientConfig.QPS
 	restConfig.Burst = clientConfig.Burst
-
-	return restConfig, nil
 }
 
 // runningOnWorkloadCluster detects if the current controller runs on the workload cluster.

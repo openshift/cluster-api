@@ -12332,6 +12332,8 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: metadata.uid
+        - name: OPENSHIFT_SELF_MANAGED_CLUSTER_NAME
+          value: ${INFRASTRUCTURE_NAME}
         image: registry.ci.openshift.org/openshift:cluster-capi-controllers
         imagePullPolicy: IfNotPresent
         livenessProbe:
