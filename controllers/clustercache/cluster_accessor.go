@@ -76,6 +76,9 @@ type clusterAccessorConfig struct {
 	// through the apiserver loadbalancer.
 	ControllerPodMetadata *metav1.ObjectMeta
 
+	// SelfManagedCluster identifies the OpenShift Cluster that uses in-cluster credentials.
+	SelfManagedCluster *client.ObjectKey
+
 	// ConnectionCreationRetryInterval is the interval after which to retry to create a
 	// connection after creating a connection failed.
 	ConnectionCreationRetryInterval time.Duration
@@ -251,7 +254,7 @@ func (ca *clusterAccessor) Connect(ctx context.Context) (retErr error) {
 	log.V(4).Info("Connecting")
 
 	// Creating clients, cache etc. is intentionally done without a lock to avoid blocking other reconcilers.
-	connection, err := ca.createConnection(ctx)
+	connection, err := ca.createConnection(ctx, rest.InClusterConfig)
 
 	duration := time.Since(start)
 
